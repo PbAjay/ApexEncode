@@ -58,7 +58,6 @@ class ApexEncoderEngine(
     fun startOrResumeEncode(sourceUri: Uri, totalDurationMs: Long, profile: ApexArchivalProfile) {
         if (encodeJob?.isActive == true) return
 
-        // Reset workspace if user switched to a different source video
         if (activeSourceUri != null && activeSourceUri != sourceUri) {
             workDir.listFiles()?.forEach { it.delete() }
         }
@@ -168,7 +167,8 @@ class ApexEncoderEngine(
         try {
             if (tempOut.exists()) tempOut.delete()
             extractor.setDataSource(context, sourceUri, null)
-            muxer = MediaMuxer(tempOut.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val activeMuxer = MediaMuxer(tempOut.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = activeMuxer
 
             var videoTrack = -1
             var audioTrack = -1
@@ -180,16 +180,16 @@ class ApexEncoderEngine(
                 val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
                 if (mime.startsWith("video/") && videoTrack < 0) {
                     videoTrack = i
-                    muxerVideoTrack = muxer.addTrack(format)
+                    muxerVideoTrack = activeMuxer.addTrack(format)
                 } else if (mime.startsWith("audio/") && audioTrack < 0) {
                     audioTrack = i
-                    muxerAudioTrack = muxer.addTrack(format)
+                    muxerAudioTrack = activeMuxer.addTrack(format)
                 }
             }
 
             if (muxerVideoTrack < 0 && muxerAudioTrack < 0) return
 
-            muxer.start()
+            activeMuxer.start()
             muxerStarted = true
 
             val buffer = ByteBuffer.allocate(1024 * 1024)
@@ -221,7 +221,7 @@ class ApexEncoderEngine(
                             flags = flags or MediaCodec.BUFFER_FLAG_KEY_FRAME
                         }
                         info.flags = flags
-                        muxer.writeSampleData(dstTrack, buffer, info)
+                        activeMuxer.writeSampleData(dstTrack, buffer, info)
                         lastPts = relPts
                     }
                     extractor.advance()
@@ -232,9 +232,9 @@ class ApexEncoderEngine(
             copyTrack(videoTrack, muxerVideoTrack)
             copyTrack(audioTrack, muxerAudioTrack)
 
-            muxer.stop()
+            activeMuxer.stop()
             muxerStarted = false
-            muxer.release()
+            activeMuxer.release()
             muxer = null
 
             if (tempOut.exists() && tempOut.length() > 0L) {
@@ -276,7 +276,8 @@ class ApexEncoderEngine(
         try {
             val firstExtractor = MediaExtractor()
             firstExtractor.setDataSource(sorted.first().outputFile.absolutePath)
-            muxer = MediaMuxer(tempPreview.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val activeMuxer = MediaMuxer(tempPreview.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = activeMuxer
 
             var muxerVideoTrack = -1
             var muxerAudioTrack = -1
@@ -284,16 +285,16 @@ class ApexEncoderEngine(
                 val fmt = firstExtractor.getTrackFormat(i)
                 val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
                 if (mime.startsWith("video/") && muxerVideoTrack < 0) {
-                    muxerVideoTrack = muxer.addTrack(fmt)
+                    muxerVideoTrack = activeMuxer.addTrack(fmt)
                 } else if (mime.startsWith("audio/") && muxerAudioTrack < 0) {
-                    muxerAudioTrack = muxer.addTrack(fmt)
+                    muxerAudioTrack = activeMuxer.addTrack(fmt)
                 }
             }
             firstExtractor.release()
 
             if (muxerVideoTrack < 0 && muxerAudioTrack < 0) return
 
-            muxer.start()
+            activeMuxer.start()
             muxerStarted = true
 
             val buffer = ByteBuffer.allocate(1024 * 1024)
@@ -326,7 +327,7 @@ class ApexEncoderEngine(
                             info.flags = if ((ext.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
                                 MediaCodec.BUFFER_FLAG_KEY_FRAME
                             } else 0
-                            muxer.writeSampleData(muxerVideoTrack, buffer, info)
+                            activeMuxer.writeSampleData(muxerVideoTrack, buffer, info)
                             if (pts > maxPts) maxPts = pts
                             ext.advance()
                         }
@@ -345,7 +346,7 @@ class ApexEncoderEngine(
                             info.size = size
                             info.presentationTimeUs = audioOffsetUs + pts
                             info.flags = 0
-                            muxer.writeSampleData(muxerAudioTrack, buffer, info)
+                            activeMuxer.writeSampleData(muxerAudioTrack, buffer, info)
                             if (pts > maxPts) maxPts = pts
                             ext.advance()
                         }
@@ -357,9 +358,9 @@ class ApexEncoderEngine(
                 }
             }
 
-            muxer.stop()
+            activeMuxer.stop()
             muxerStarted = false
-            muxer.release()
+            activeMuxer.release()
             muxer = null
 
             if (tempPreview.exists() && tempPreview.length() > 0L) {
